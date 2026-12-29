@@ -703,4 +703,129 @@ function uploadVideo(){
   g('upBtn').disabled=true;
   g('upBar').style.width='0%';
   g('upStat').textContent='Mengunggah '+f.name+' ('+fmtBytes(f.size)+')...';
-  const fd=
+  const fd=new FormData();
+  fd.append('file',f,f.name);
+  const xhr=new XMLHttpRequest();
+  xhr.open('POST','/api/upload',true);
+  xhr.upload.onprogress=e=>{
+    if(e.lengthComputable){
+      const p=Math.round(e.loaded*100/e.total);
+      g('upBar').style.width=p+'%';
+      g('upStat').textContent='Upload '+p+'% ('+fmtBytes(e.loaded)+' / '+fmtBytes(e.total)+')';
+    }
+  };
+  xhr.onload=()=>{
+    isUploading=false;g('upBtn').disabled=false;
+    if(xhr.status===200){
+      g('upBar').style.width='100%';
+      g('upStat').textContent='Selesai! '+f.name+' tersimpan.';
+      toast('Upload selesai');
+      inp.value='';
+      loadFiles();
+    }else{
+      g('upStat').textContent='Gagal: '+xhr.responseText;
+      toast('Upload gagal',1);
+    }
+  };
+  xhr.onerror=()=>{
+    isUploading=false;g('upBtn').disabled=false;
+    g('upStat').textContent='Koneksi terputus saat upload.';
+    toast('Upload error',1);
+  };
+  xhr.send(fd);
+}
+
+async function backupCfg(){
+  try{
+    const r=await fetch('/api/cfg');
+    const txt=await r.text();
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));
+    a.download='c3hud_config.json';
+    a.click();
+    toast('Backup diunduh');
+  }catch(e){toast('Gagal backup',1);}
+}
+function restoreCfg(){
+  const inp=g('rstFile');
+  if(!inp.files.length){toast('Pilih file .json dulu',1);return;}
+  const rd=new FileReader();
+  rd.onload=async ()=>{
+    try{
+      const o=JSON.parse(rd.result);
+      await saveCfg(o,'Config di-restore');
+    }catch(e){toast('File JSON tidak valid',1);}
+  };
+  rd.readAsText(inp.files[0]);
+}
+
+function drawSpark(arr){
+  const cv=g('spark'),ctx=cv.getContext('2d');
+  const w=cv.width,h=cv.height;
+  ctx.clearRect(0,0,w,h);
+  if(!arr||arr.length<2){
+    ctx.fillStyle='#5c708a';ctx.font='11px sans-serif';
+    ctx.fillText('Menunggu data grafik...',12,h/2+4);return;
+  }
+  let mn=Math.min(...arr),mx=Math.max(...arr);
+  if(mx-mn<0.06){mn-=0.03;mx+=0.03;}
+  ctx.strokeStyle='#152233';ctx.lineWidth=1;
+  for(let y=1;y<3;y++){ctx.beginPath();ctx.moveTo(0,y*h/3);ctx.lineTo(w,y*h/3);ctx.stroke();}
+  const pad=8;
+  ctx.beginPath();
+  arr.forEach((val,i)=>{
+    const x=pad+(i/(arr.length-1))*(w-pad*2);
+    const y=h-pad-((val-mn)/(mx-mn))*(h-pad*2);
+    i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+  });
+  ctx.strokeStyle='#00e5ff';ctx.lineWidth=2;ctx.stroke();
+  ctx.fillStyle='#7c90ad';ctx.font='10px sans-serif';
+  ctx.fillText(mx.toFixed(2)+'V',4,11);
+  ctx.fillText(mn.toFixed(2)+'V',4,h-3);
+}
+
+async function pollStatus(){
+  if(isUploading)return;
+  try{
+    const r=await fetch('/api/status');
+    const d=await r.json();
+    g('connDot').classList.remove('off');
+    g('batPct').textContent=d.pct+'%';
+    g('batPct').style.color=d.pct<=15?'var(--rd)':(d.pct<=40?'var(--wn)':'var(--ok)');
+    g('batVolt').textContent=Number(d.v).toFixed(2)+' V';
+    g('batMv').textContent=Math.round(d.mv)+' mV';
+    g('batBar').style.width=Math.max(0,Math.min(100,d.pct))+'%';
+    g('batChg').textContent=d.chg?'NGECAS ⚡':'PAKAI';
+    g('batChg').style.color=d.chg?'var(--ok)':'var(--mut)';
+    g('chipTemp').textContent=Number(d.temp).toFixed(1)+'°C';
+    const fp=d.fsTotal>0?Math.min(100,Math.round(d.fsUsed*100/d.fsTotal)):0;
+    g('fsTxt').textContent=fmtBytes(d.fsUsed)+' / '+fmtBytes(d.fsTotal);
+    g('fsBar').style.width=fp+'%';
+    g('heapTxt').textContent=Math.round(d.heap/1024)+' KB';
+    g('upTxt').textContent=fmtUp(d.uptime||0);
+    g('modeTxt').textContent=(MODE_NAMES[d.mode]||d.mode)+' • R'+d.rot;
+    g('vidInfo').textContent='FPS '+(d.fps||0);
+    if(d.clkValid&&d.epoch){
+      const dt=new Date((d.epoch+(Number(g('tzOff').value||7)*3600))*1000);
+      g('clkBadge').textContent=String(dt.getUTCHours()).padStart(2,'0')+':'+String(dt.getUTCMinutes()).padStart(2,'0')+':'+String(dt.getUTCSeconds()).padStart(2,'0');
+    }else{g('clkBadge').textContent='BELUM SYNC';}
+    g('tmrDisp').textContent=fmtTmr(d.tmrMs||0);
+    if(d.hist){lastHist=d.hist;g('histCnt').textContent=d.hist.length+' titik';drawSpark(d.hist);}
+    document.querySelectorAll('.mbtn').forEach(b=>b.classList.toggle('act',Number(b.dataset.m)===Number(d.mode)));
+  }catch(e){g('connDot').classList.add('off');}
+}
+
+async function init(){
+  try{
+    const r=await fetch('/api/cfg');
+    applyCfgUI(await r.json());
+  }catch(e){}
+  if(!autoSynced){autoSynced=true;await syncTimeNow(true);}
+  pollStatus();
+  setInterval(pollStatus,2000);
+}
+window.addEventListener('load',init);
+</script>
+</body>
+</html>
+)rawliteral";
