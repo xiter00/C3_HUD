@@ -1,0 +1,107 @@
+name: Build C3-HUD (ESP32-C3 SuperMini)
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'C3_HUD/**'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Python tools (esptool)
+        run: |
+          python3 -m pip install --quiet --break-system-packages esptool
+
+      - name: Install Arduino CLI
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | sh
+          sudo mv bin/arduino-cli /usr/local/bin/arduino-cli
+          arduino-cli version
+
+      - name: Setup ESP32 core & libraries
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls \
+            https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@2.0.17
+          arduino-cli lib install "LovyanGFX" "JPEGDEC"
+
+      - name: Check custom partitions.csv
+        run: |
+          test -f C3_HUD/partitions.csv
+          echo "=== C3_HUD/partitions.csv ==="
+          cat C3_HUD/partitions.csv
+
+      - name: Compile C3_HUD
+        run: |
+          mkdir -p build
+          # CDCOnBoot=cdc wajib agar Serial USB-C bawaan ESP32-C3 SuperMini aktif
+          # FlashMode=dio paling aman untuk semua batch chip SuperMini
+          # upload.maximum_size=1572864 (1.50 MB = 0x180000) sesuai app0 di partitions.csv
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashMode=dio,FlashSize=4M,PartitionScheme=default \
+            --build-property "upload.maximum_size=1572864" \
+            --output-dir build \
+            C3_HUD
+
+      - name: Verify binary size & partition table
+        run: |
+          APP_MAX=1572864
+          APP_SIZE=$(stat -c%s build/C3_HUD.ino.bin)
+          APP_FREE=$((APP_MAX - APP_SIZE))
+          echo "Firmware size : ${APP_SIZE} bytes ($(awk "BEGIN {printf \"%.2f\", ${APP_SIZE}/1048576}") MB)"
+          echo "app0 limit    : ${APP_MAX} bytes (1.50 MB)"
+          echo "app0 free     : ${APP_FREE} bytes ($(awk "BEGIN {printf \"%.1f\", ${APP_FREE}/1024}") KB)"
+
+          GENPART=$(find "$HOME/.arduino15/packages/esp32" -name "gen_esp32part.py" | head -n 1)
+          echo "=== Decoded partitions.bin ==="
+          PART_OUT=$(python3 "$GENPART" build/C3_HUD.ino.partitions.bin)
+          echo "$PART_OUT"
+
+          # Pastikan partitions.csv custom benar-benar masuk (bukan default 1.2 MB)
+          echo "$PART_OUT" | grep -qE "1536K|0x180000" || {
+            echo "ERROR: app0 bukan 1.50 MB (0x180000)!"
+            exit 1
+          }
+          echo "$PART_OUT" | grep -qE "2496K|0x270000" || {
+            echo "ERROR: spiffs/LittleFS bukan 2.44 MB (0x270000)!"
+            exit 1
+          }
+
+      - name: Package binaries & create merged 4MB image
+        run: |
+          mkdir -p dist
+          BOOT_APP0=$(find "$HOME/.arduino15/packages/esp32" -name "boot_app0.bin" | head -n 1)
+          cp build/C3_HUD.ino.bootloader.bin dist/bootloader.bin
+          cp build/C3_HUD.ino.partitions.bin dist/partitions.bin
+          cp "$BOOT_APP0"                    dist/boot_app0.bin
+          cp build/C3_HUD.ino.bin            dist/C3_HUD.ino.bin
+          cp C3_HUD/partitions.csv           dist/partitions.csv
+
+          python3 -m esptool --chip esp32c3 merge_bin \
+            -o dist/C3_HUD_merged.bin \
+            --flash_mode dio \
+            --flash_freq 80m \
+            --flash_size 4MB \
+            0x0     dist/bootloader.bin \
+            0x8000  dist/partitions.bin \
+            0xe000  dist/boot_app0.bin \
+            0x10000 dist/C3_HUD.ino.bin
+
+          ls -lh dist/
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: C3-HUD-esp32c3-firmware
+          path: dist/
+          retention-days: 30
