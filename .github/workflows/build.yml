@@ -46,20 +46,20 @@ jobs:
           mkdir -p build
           # CDCOnBoot=cdc wajib agar Serial USB-C bawaan ESP32-C3 SuperMini aktif
           # FlashMode=dio paling aman untuk semua batch chip SuperMini
-          # upload.maximum_size=1572864 (1.50 MB = 0x180000) sesuai app0 di partitions.csv
+          # upload.maximum_size=1310720 (1.25 MB = 0x140000) sesuai app0 di partitions.csv
           arduino-cli compile \
             --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashMode=dio,FlashSize=4M,PartitionScheme=default \
-            --build-property "upload.maximum_size=1572864" \
+            --build-property "upload.maximum_size=1310720" \
             --output-dir build \
             C3_HUD
 
       - name: Verify binary size & partition table
         run: |
-          APP_MAX=1572864
+          APP_MAX=1310720
           APP_SIZE=$(stat -c%s build/C3_HUD.ino.bin)
           APP_FREE=$((APP_MAX - APP_SIZE))
           echo "Firmware size : ${APP_SIZE} bytes ($(awk "BEGIN {printf \"%.2f\", ${APP_SIZE}/1048576}") MB)"
-          echo "app0 limit    : ${APP_MAX} bytes (1.50 MB)"
+          echo "app0 limit    : ${APP_MAX} bytes (1.25 MB)"
           echo "app0 free     : ${APP_FREE} bytes ($(awk "BEGIN {printf \"%.1f\", ${APP_FREE}/1024}") KB)"
 
           GENPART=$(find "$HOME/.arduino15/packages/esp32" -name "gen_esp32part.py" | head -n 1)
@@ -67,15 +67,16 @@ jobs:
           PART_OUT=$(python3 "$GENPART" build/C3_HUD.ino.partitions.bin)
           echo "$PART_OUT"
 
-          # Pastikan partitions.csv custom benar-benar masuk (bukan default 1.2 MB)
-          echo "$PART_OUT" | grep -qE "1536K|0x180000" || {
-            echo "ERROR: app0 bukan 1.50 MB (0x180000)!"
+          # Pastikan partitions.csv custom 1.25 MB / 2.69 MB benar-benar masuk
+          echo "$PART_OUT" | grep -qE "1280K|0x140000" || {
+            echo "ERROR: app0 bukan 1.25 MB (0x140000)!"
             exit 1
           }
-          echo "$PART_OUT" | grep -qE "2496K|0x270000" || {
-            echo "ERROR: spiffs/LittleFS bukan 2.44 MB (0x270000)!"
+          echo "$PART_OUT" | grep -qE "2752K|0x2B0000" || {
+            echo "ERROR: spiffs/LittleFS bukan 2.69 MB (0x2B0000)!"
             exit 1
           }
+
 
       - name: Package binaries & create merged 4MB image
         run: |
