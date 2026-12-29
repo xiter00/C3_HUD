@@ -330,8 +330,11 @@ static void setWifiState(bool enable, bool showNotice) {
 
   if (enable) {
     WiFi.mode(WIFI_AP);
+    delay(80);
     const char* pass = (strlen(cfg.apPass) >= 8) ? cfg.apPass : nullptr;
     WiFi.softAP(cfg.apSsid, pass);
+    WiFi.setTxPower(WIFI_POWER_8_5dBm);
+    delay(80);
     server.begin();
     rt.lastWifiActivityMs = millis();
     rt.lastUserActivityMs = millis();
@@ -456,6 +459,7 @@ static void handlePostCfg() {
   if (server.hasArg("bgStyle"))         cfg.bgStyle         = (uint8_t)server.arg("bgStyle").toInt();
   if (server.hasArg("btn5Action"))      cfg.btn5Action      = (uint8_t)server.arg("btn5Action").toInt();
   if (server.hasArg("transFx"))         cfg.transFx         = (uint8_t)server.arg("transFx").toInt();
+  if (server.hasArg("uiDarkMode"))      cfg.uiDarkMode      = (uint8_t)server.arg("uiDarkMode").toInt();
 
   if (server.hasArg("rainbowMode"))     cfg.rainbowMode     = (uint8_t)server.arg("rainbowMode").toInt();
   if (server.hasArg("colPrimary"))      cfg.colPrimary      = parseHexColor(server.arg("colPrimary"),   cfg.colPrimary);
@@ -983,17 +987,20 @@ void loop() {
   uint32_t nowMs = millis();
 
   handleButton(nowMs);
+  nowMs = millis();
 
   if (rt.wifiOn) {
     server.handleClient();
+    nowMs = millis();
     if (!rt.uploading && cfg.wifiAutoOffMin > 0) {
-      if (nowMs - rt.lastWifiActivityMs >= (uint32_t)cfg.wifiAutoOffMin * 60000UL) {
+      if ((int32_t)(nowMs - rt.lastWifiActivityMs) >= (int32_t)((uint32_t)cfg.wifiAutoOffMin * 60000UL)) {
         setWifiState(false, true);
       }
     }
   }
 
   processPendingAction(nowMs);
+  nowMs = millis();
 
   // Kadaluarsa popup kilat
   if (rt.popupActive && (int32_t)(nowMs - rt.popupUntilMs) >= 0) {
@@ -1008,21 +1015,21 @@ void loop() {
   }
 
   // Pembacaan tegangan baterai tiap 1 detik
-  if (nowMs - lastBatReadMs >= BAT_READ_INT_MS) {
+  if ((int32_t)(nowMs - lastBatReadMs) >= (int32_t)BAT_READ_INT_MS) {
     lastBatReadMs = nowMs;
     readBattery();
   }
 
   // Rekam 1 titik sparkline tiap 15 detik
-  if (nowMs - lastHistMs >= VOLT_HIST_INT_MS) {
+  if ((int32_t)(nowMs - lastHistMs) >= (int32_t)VOLT_HIST_INT_MS) {
     lastHistMs = nowMs;
     pushVoltHist(rt.batVolt);
   }
 
   // Auto-Cycle Slideshow (pause saat Wi-Fi upload atau tombol ditahan)
   if (cfg.autoCycle && !rt.uploading && rt.holdFeedback == 0) {
-    uint32_t iv = (uint32_t)max((uint16_t)5, cfg.autoCycleSec) * 1000UL;
-    if (nowMs - rt.lastCycleMs >= iv) {
+    int32_t iv = (int32_t)((uint32_t)max((uint16_t)5, cfg.autoCycleSec) * 1000UL);
+    if ((int32_t)(nowMs - rt.lastCycleMs) >= iv) {
       uint8_t nxt = nextEnabledMode(cfg.activeMode);
       if (nxt != cfg.activeMode) switchMode(nxt);
       else rt.lastCycleMs = nowMs;
@@ -1031,7 +1038,7 @@ void loop() {
 
   // Auto-Sleep saat layar menganggur (tidak aktif bila Wi-Fi ON / upload)
   if (cfg.autoSleepMin > 0 && !rt.wifiOn && !rt.uploading) {
-    if (nowMs - rt.lastUserActivityMs >= (uint32_t)cfg.autoSleepMin * 60000UL) {
+    if ((int32_t)(nowMs - rt.lastUserActivityMs) >= (int32_t)((uint32_t)cfg.autoSleepMin * 60000UL)) {
       enterDeepSleep(true);
     }
   }
@@ -1041,7 +1048,7 @@ void loop() {
     videoUpdate(nowMs);
   } else {
     uint32_t frameInt = rt.uploading ? 180UL : 40UL; // ~25 FPS normal, ringan saat upload
-    if (nowMs - lastRenderMs >= frameInt) {
+    if ((int32_t)(nowMs - lastRenderMs) >= (int32_t)frameInt) {
       lastRenderMs = nowMs;
       renderFrame(drawActiveMode, nowMs, cfg.activeMode != MODE_CLOCK || cfg.clockStyle != CLK_NIGHT);
     }

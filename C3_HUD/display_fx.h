@@ -82,31 +82,38 @@ inline ThemePalette buildPalette(uint32_t nowMs) {
   ThemePalette p;
   p.baseHue = (uint16_t)((nowMs / 18UL) % 360UL);
   if (cfg.rainbowMode) {
-    p.primary   = hsvTo565(p.baseHue, 240, 255);
-    p.secondary = hsvTo565((p.baseHue + 135) % 360, 240, 255);
-    p.clockCol  = 0xFFFF;
-    p.textCol   = hsvTo565((p.baseHue + 40) % 360, 90, 255);
+    p.primary   = hsvTo565(p.baseHue, 240, cfg.uiDarkMode ? 185 : 255);
+    p.secondary = hsvTo565((p.baseHue + 135) % 360, 240, cfg.uiDarkMode ? 165 : 255);
+    p.clockCol  = cfg.uiDarkMode ? rgb888to565(0xB8C4D0) : 0xFFFF;
+    p.textCol   = hsvTo565((p.baseHue + 40) % 360, 90, cfg.uiDarkMode ? 185 : 255);
   } else {
     p.primary   = rgb888to565(cfg.colPrimary);
     p.secondary = rgb888to565(cfg.colSecondary);
     p.clockCol  = rgb888to565(cfg.colClock);
     p.textCol   = rgb888to565(cfg.colText);
+    if (cfg.uiDarkMode) {
+      // Dark / Night Style: aksen tetap warna tema, tapi lebih kalem & elegan
+      p.primary   = dim565(p.primary,   165);
+      p.secondary = dim565(p.secondary, 150);
+      p.clockCol  = dim565(p.clockCol,  195);
+      p.textCol   = dim565(p.textCol,   170);
+    }
   }
-  p.bg      = rgb888to565(cfg.colBg);
-  p.dimP    = dim565(p.primary, 90);
-  p.dimS    = dim565(p.secondary, 90);
-  p.gridCol = lerp565(p.bg, p.primary, 52);
-  p.white   = 0xFFFF;
-  p.muted   = lerp565(p.bg, 0x9CF3, 140);
-  p.warnCol = rgb888to565(0xFF2A3D);
+  p.bg      = cfg.uiDarkMode ? 0x0000 : rgb888to565(cfg.colBg);
+  p.dimP    = dim565(p.primary,   cfg.uiDarkMode ? 65 : 90);
+  p.dimS    = dim565(p.secondary, cfg.uiDarkMode ? 65 : 90);
+  p.gridCol = lerp565(p.bg, p.primary, cfg.uiDarkMode ? 32 : 52);
+  p.white   = cfg.uiDarkMode ? rgb888to565(0xB8C2CC) : 0xFFFF;
+  p.muted   = lerp565(p.bg, 0x9CF3, cfg.uiDarkMode ? 105 : 140);
+  p.warnCol = cfg.uiDarkMode ? rgb888to565(0xCC2233) : rgb888to565(0xFF2A3D);
 
   p.lowAlert = (rt.batPct <= cfg.lowBatPct) && cfg.lowBatBlink && ((nowMs / 350UL) & 1);
   if (rt.batPct <= cfg.lowBatPct) {
-    p.batCol = p.lowAlert ? p.warnCol : rgb888to565(0xFF5533);
+    p.batCol = p.lowAlert ? p.warnCol : rgb888to565(cfg.uiDarkMode ? 0xBB3A22 : 0xFF5533);
   } else if (rt.batPct <= 40) {
-    p.batCol = rgb888to565(0xFFBB00);
+    p.batCol = rgb888to565(cfg.uiDarkMode ? 0xB88600 : 0xFFBB00);
   } else {
-    p.batCol = rgb888to565(0x00F08A);
+    p.batCol = rgb888to565(cfg.uiDarkMode ? 0x00AA62 : 0x00F08A);
   }
   return p;
 }
