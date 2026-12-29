@@ -216,13 +216,13 @@ inline void videoResumeAfterUpload() {
 
 // ===================== CALLBACK GAMBAR JPEGDEC =====================
 static int videoJpegDrawCB(JPEGDRAW* pDraw) {
-  // Pakai RGB565_BIG_ENDIAN + tft.setSwapBytes(true) agar DMA kirim langsung
+  // RGB565_BIG_ENDIAN sudah sesuai urutan byte SPI ST7789 (lgfx::swap565_t)
   tft.pushImage(
     vidCurOx + pDraw->x,
     vidCurOy + pDraw->y,
     pDraw->iWidth,
     pDraw->iHeight,
-    (uint16_t*)pDraw->pPixels
+    (const lgfx::swap565_t*)pDraw->pPixels
   );
   return 1;
 }
@@ -619,11 +619,11 @@ inline void videoUpdate(uint32_t nowMs) {
   vidCurOy = oy;
 
   vidJpeg.setPixelType(RGB565_BIG_ENDIAN);
-  tft.setSwapBytes(true);
+  tft.startWrite();
   tft.setClipRect(max(0, ox), max(0, oy), min(scrW, dstW), min(scrH, dstH));
   int ok = vidJpeg.decode(0, 0, scaleFlag);
   tft.clearClipRect();
-  tft.setSwapBytes(false);
+  tft.endWrite();
   vidJpeg.close();
 
   if (!ok) {
